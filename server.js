@@ -1,270 +1,264 @@
-const express = require('express');
-const http = require('http');
-const cors = require('cors');
-
-const app = express();
-const server = http.createServer(app);
-const PORT = process.env.PORT || 3000;
-
-app.use(cors());
-
-// =========================================================
-// 1. DATA STORE & AI FORMULA ENGINE (อัลกอริทึมสูตรบอกฝั่งแทง)
-// =========================================================
-let tablesStore = [
-    {
-        code: "D01",
-        name: "SA บาคาร่า D01",
-        shoe: "10-48",
-        history: ["B","B","P","B","B","B","P","P","T","B","B","P","P","B","P","B","B","B","P","B","P","B","B","P","P","B","B","B","P","T","T","T","P","B","P","B","B","P","B","B","P","P","P","P","P"]
-    },
-    {
-        code: "D02",
-        name: "SA บาคาร่า D02",
-        shoe: "08-25",
-        history: ["P","P","B","P","B","B","B","T","P","P","B","B","P","B","P","P","P","B","B","B","B","P","P","B","P"]
-    },
-    {
-        code: "S01",
-        name: "Sexy Baccarat 01",
-        shoe: "05-30",
-        history: ["B","P","B","P","B","P","B","P","B","B","B","P","P","P","B","B","P","P"]
-    }
-];
-
-// ฟังก์ชันคำนวณสูตรบอกฝั่งแทง + อัตรา % ชนะ สไตล์ Four Tiger
-function calculateFormula(history) {
-    // กรองเอาเฉพาะผล B และ P ล่าสุด 5 ตา
-    const validHistory = history.filter(item => {
-        let res = typeof item === 'string' ? item : item.result;
-        return res === 'B' || res === 'P';
-    });
-
-    if (validHistory.length < 3) {
-        return { predict: "WAIT", rate: 50 }; // ไพ่ออกน้อยไป ให้รอ
-    }
-
-    const last3 = validHistory.slice(-3).join('');
-    
-    // อัลกอริทึมวิเคราะห์แพตเทิร์นเค้าไพ่
-    let predict = "BANKER";
-    let rate = 85;
-
-    if (last3 === 'BBB') { predict = "BANKER"; rate = 94; } // มังกรแดง
-    else if (last3 === 'PPP') { predict = "PLAYER"; rate = 92; } // มังกรน้ำเงิน
-    else if (last3 === 'BPB') { predict = "PLAYER"; rate = 89; } // ปิงปอง
-    else if (last3 === 'PBP') { predict = "BANKER"; rate = 88; } // ปิงปอง
-    else if (last3 === 'BBP') { predict = "BANKER"; rate = 85; } // เค้า 2 ตัด
-    else if (last3 === 'PPB') { predict = "PLAYER"; rate = 86; } // เค้า 2 ตัด
-    else {
-        // แรนดอมความน่าจะเป็นของเค้าไพ่ทั่วไป
-        predict = validHistory[validHistory.length - 1] === 'B' ? 'PLAYER' : 'BANKER';
-        rate = Math.floor(Math.random() * (95 - 80 + 1)) + 80;
-    }
-
-    return { predict, rate };
-}
-
-function calculateStats(history) {
-    let b = 0, p = 0, t = 0, bp = 0, pp = 0;
-    history.forEach(item => {
-        let code = typeof item === 'string' ? item : item.result;
-        if (code === 'B') b++;
-        else if (code === 'P') p++;
-        else if (code === 'T') t++;
-    });
-    return { b, p, t, bp, pp };
-}
-
-function generateBigRoad(history) {
-    let matrix = Array(6).fill(null).map(() => Array(40).fill(null));
-    let col = 0, row = 0, lastWinner = null, lastCell = null;
-
-    history.forEach((item) => {
-        let res = typeof item === 'string' ? item : item.result;
-        if (res === 'T') {
-            if (lastCell) lastCell.ties = (lastCell.ties || 0) + 1;
-            return;
-        }
-        if (lastWinner === null) {
-            matrix[row][col] = { type: res, ties: 0 };
-            lastCell = matrix[row][col];
-            lastWinner = res;
-        } else if (res === lastWinner) {
-            if (row + 1 < 6 && !matrix[row + 1][col]) row++;
-            else col++;
-            matrix[row][col] = { type: res, ties: 0 };
-            lastCell = matrix[row][col];
-        } else {
-            col++; row = 0;
-            while (col < 40 && matrix[row][col]) col++;
-            if (col < 40) {
-                matrix[row][col] = { type: res, ties: 0 };
-                lastCell = matrix[row][col];
-            }
-            lastWinner = res;
-        }
-    });
-    return matrix;
-}
-
-app.get('/api/baccarat/live', (req, res) => {
-    const formatted = tablesStore.map(t => ({
-        ...t,
-        stats: calculateStats(t.history),
-        formula: calculateFormula(t.history),
-        bigRoadMatrix: generateBigRoad(t.history)
-    }));
-    res.json(formatted);
-});
-
-// =========================================================
-// 2. FRONTEND DASHBOARD (มีป้ายบอกฝั่งแทงชัดเจน)
-// =========================================================
-app.get('/', (req, res) => {
-    res.send(`
 <!DOCTYPE html>
 <html lang="th">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>AI BACCARAT PREDICTION HUB</title>
+    <title>PP VIP SCANNER</title>
     <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;700&display=swap');
+        
         :root {
-            --bg-main: #060911;
-            --card-bg: #0b1120;
-            --card-border: #1e293b;
-            --blue: #1d4ed8;
-            --red: #dc2626;
-            --green: #16a34a;
-            --gold: #f59e0b;
+            --bg-main: #0a0a0a;
+            --bg-card: #171717;
+            --gold: #d4af37;
+            --gold-light: #f9d976;
+            --banker-red: #e53935;
+            --player-blue: #1e88e5;
+            --text-main: #ffffff;
+            --text-sub: #a0a0a0;
         }
-        * { box-sizing: border-box; }
-        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg-main); color: #fff; margin: 0; padding: 8px; }
-        
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border); padding-bottom: 8px; margin-bottom: 10px; }
-        .title { color: #38bdf8; font-weight: bold; font-size: 13px; text-transform: uppercase; }
-        .status { color: #22c55e; font-size: 10px; font-weight: bold; display: flex; align-items: center; gap: 4px; }
-        .dot { width: 6px; height: 6px; background: #22c55e; border-radius: 50%; box-shadow: 0 0 6px #22c55e; }
 
-        .game-grid { display: flex; flex-direction: column; gap: 10px; }
-        .table-card { background: var(--card-bg); border-radius: 8px; border: 1px solid var(--card-border); padding: 8px; }
-        
-        .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-        .tag-code { background: var(--blue); color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; }
-        .table-name { font-size: 12px; font-weight: bold; color: #e2e8f0; margin-left: 4px; }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Kanit', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
 
-        /* กล่องแสดงผลสูตรแทง (AI PREDICTION BOX) */
-        .prediction-box {
+        body {
+            background-color: var(--bg-main);
+            color: var(--text-main);
+            padding-bottom: 70px; /* Space for bottom nav */
+        }
+
+        /* Header */
+        .header {
+            background: linear-gradient(180deg, #1f1f1f 0%, var(--bg-main) 100%);
+            padding: 15px;
+            text-align: center;
+            border-bottom: 1px solid #333;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        .header h1 {
+            color: var(--gold);
+            font-size: 1.2rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        .live-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            background-color: #00e676;
+            border-radius: 50%;
+            margin-right: 5px;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0% { opacity: 1; }
+            50% { opacity: 0.4; }
+            100% { opacity: 1; }
+        }
+
+        /* Container */
+        .container {
+            padding: 15px;
+        }
+
+        /* Ranking Card */
+        .card {
+            background-color: var(--bg-card);
+            border: 1px solid #333;
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 15px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        .card-title {
+            color: var(--gold-light);
+            font-size: 0.9rem;
+            margin-bottom: 10px;
             display: flex;
             justify-content: space-between;
-            align-items: center;
-            background: linear-gradient(90deg, #1e293b 0%, #0f172a 100%);
-            border: 1px solid #334155;
-            padding: 6px 10px;
-            border-radius: 6px;
-            margin-bottom: 6px;
         }
-        .predict-target { font-size: 12px; font-weight: bold; }
-        .target-BANKER { color: #ef4444; text-shadow: 0 0 8px rgba(239,68,68,0.5); }
-        .target-PLAYER { color: #60a5fa; text-shadow: 0 0 8px rgba(96,165,250,0.5); }
-        .target-WAIT { color: #94a3b8; }
-        .win-rate { font-size: 11px; font-weight: bold; color: var(--gold); }
 
-        .stats-bar { display: flex; justify-content: space-between; font-size: 10px; font-weight: bold; background: #060911; padding: 4px 8px; border-radius: 4px; margin-bottom: 6px; border: 1px solid var(--card-border); }
+        /* AI Prediction Box */
+        .prediction-box {
+            text-align: center;
+            padding: 20px 0;
+            border: 2px solid var(--banker-red);
+            border-radius: 10px;
+            background: rgba(229, 57, 53, 0.1);
+            margin-top: 10px;
+        }
+        .pred-target {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--banker-red);
+            text-shadow: 0 0 10px rgba(229, 57, 53, 0.5);
+        }
+        .pred-rate {
+            font-size: 1.2rem;
+            color: var(--gold);
+            margin-top: 5px;
+        }
 
-        .roadmap-container { display: flex; gap: 6px; background: #000; border: 1px solid var(--card-border); border-radius: 4px; padding: 4px; overflow-x: auto; }
-        .bead-grid { display: grid; grid-template-rows: repeat(6, 16px); grid-auto-flow: column; grid-auto-columns: 16px; gap: 2px; }
-        .bead-dot { width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 8px; font-weight: bold; color: #fff; }
-        .bg-B { background: var(--red); }
-        .bg-P { background: var(--blue); }
-        .bg-T { background: var(--green); }
+        /* Stats Bar */
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: var(--text-sub);
+            margin-bottom: 5px;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background-color: #333;
+            border-radius: 4px;
+            overflow: hidden;
+            display: flex;
+        }
+        .bar-banker { width: 52%; background-color: var(--banker-red); }
+        .bar-player { width: 41%; background-color: var(--player-blue); }
+        .bar-tie { width: 7%; background-color: #4caf50; }
 
-        .bigroad-grid { display: grid; grid-template-rows: repeat(6, 16px); grid-auto-flow: column; grid-auto-columns: 16px; gap: 2px; border-left: 1px dashed #334155; padding-left: 6px; }
-        .ring-cell { width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; position: relative; }
-        .ring-B { width: 13px; height: 13px; border: 2px solid var(--red); border-radius: 50%; }
-        .ring-P { width: 13px; height: 13px; border: 2px solid var(--blue); border-radius: 50%; }
-        .tie-line { position: absolute; width: 100%; height: 2px; background: var(--green); transform: rotate(-45deg); }
+        /* Action Buttons */
+        .action-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        .btn {
+            padding: 12px;
+            border-radius: 8px;
+            border: none;
+            font-weight: 700;
+            color: white;
+            text-align: center;
+            font-size: 1rem;
+        }
+        .btn-play {
+            background: linear-gradient(45deg, #d4af37, #f9d976);
+            color: #000;
+            box-shadow: 0 0 10px rgba(212, 175, 55, 0.4);
+        }
+        .btn-wait {
+            background: transparent;
+            border: 1px solid #555;
+            color: var(--text-sub);
+        }
+
+        /* Bottom Nav */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: var(--bg-card);
+            border-top: 1px solid #333;
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 0;
+            z-index: 100;
+        }
+        .nav-item {
+            color: var(--text-sub);
+            font-size: 0.7rem;
+            text-align: center;
+            flex: 1;
+        }
+        .nav-item.active {
+            color: var(--gold);
+        }
     </style>
 </head>
 <body>
 
-<div class="header">
-    <div class="title">FOUR TIGER AI PREDICT HUB</div>
-    <div class="status"><div class="dot"></div> SYSTEM ONLINE</div>
-</div>
+    <div class="header">
+        <h1><span class="live-dot"></span>PP SCANNER VIP</h1>
+    </div>
 
-<div class="game-grid" id="mainGrid"></div>
+    <div class="container">
+        <!-- Top 1 Room -->
+        <div class="card">
+            <div class="card-title">
+                <span>🏆 อันดับ 1: Speed Baccarat 1</span>
+                <span>WIN 94.8%</span>
+            </div>
+            <div class="stat-row">
+                <span>เค้าไพ่: มังกรแดง (6 ไม้)</span>
+                <span style="color: #00e676;">กำลังไหล</span>
+            </div>
+        </div>
 
-<script>
-    async function updateDashboard() {
-        try {
-            const res = await fetch('/api/baccarat/live');
-            const tables = await res.json();
-            const grid = document.getElementById('mainGrid');
-            grid.innerHTML = '';
+        <!-- AI Action Matrix -->
+        <div class="card">
+            <div class="card-title">
+                <span>🧠 AI ACTION MATRIX</span>
+                <span>ไม้ที่ 1/3</span>
+            </div>
+            
+            <div class="prediction-box">
+                <div style="color: var(--text-sub); font-size: 0.9rem;">คำสั่งระบบ</div>
+                <div class="pred-target">BANKER</div>
+                <div class="pred-rate">ความแม่นยำ 98%</div>
+            </div>
 
-            tables.forEach(t => {
-                let beadHtml = t.history.map(item => {
-                    let resChar = typeof item === 'string' ? item : item.result;
-                    return \`<div class="bead-dot bg-\${resChar}">\${resChar}</div>\`;
-                }).join('');
+            <div class="action-grid">
+                <div class="btn btn-play">ลงเดิมพัน (PLAY)</div>
+                <div class="btn btn-wait">รอไพ่ตัด (WAIT)</div>
+            </div>
+        </div>
 
-                let bigRoadHtml = '';
-                for (let r = 0; r < 6; r++) {
-                    for (let c = 0; c < 35; c++) {
-                        let cell = t.bigRoadMatrix[r] ? t.bigRoadMatrix[r][c] : null;
-                        if (cell) {
-                            let ringClass = cell.type === 'B' ? 'ring-B' : 'ring-P';
-                            let tieHtml = cell.ties > 0 ? '<div class="tie-line"></div>' : '';
-                            bigRoadHtml += \`<div class="ring-cell"><div class="\${ringClass}"></div>\${tieHtml}</div>\`;
-                        } else {
-                            bigRoadHtml += \`<div class="ring-cell"></div>\`;
-                        }
-                    }
-                }
+        <!-- Room Stats -->
+        <div class="card">
+            <div class="card-title">
+                <span>📊 สถิติห้องแบบเรียลไทม์</span>
+            </div>
+            
+            <div class="stat-row" style="margin-top: 15px;">
+                <span>อัตราการออก (B/P/T)</span>
+            </div>
+            <div class="progress-bar">
+                <div class="bar-banker"></div>
+                <div class="bar-player"></div>
+                <div class="bar-tie"></div>
+            </div>
+            <div class="stat-row" style="margin-top: 5px;">
+                <span style="color: var(--banker-red);">B 52%</span>
+                <span style="color: #4caf50;">T 7%</span>
+                <span style="color: var(--player-blue);">P 41%</span>
+            </div>
 
-                grid.innerHTML += \`
-                    <div class="table-card">
-                        <div class="card-top">
-                            <div>
-                                <span class="tag-code">\${t.code}</span>
-                                <span class="table-name">\${t.name}</span>
-                            </div>
-                            <span style="font-size:10px; color:var(--gold);">Shoe \${t.shoe}</span>
-                        </div>
+            <div class="stat-row" style="margin-top: 15px; border-top: 1px solid #333; padding-top: 10px;">
+                <span>โอกาสชนะไม้ถัดไป</span>
+                <span style="color: var(--gold);">สูงมาก (LOW Volatility)</span>
+            </div>
+        </div>
+    </div>
 
-                        <!-- ป้ายบอกฝั่งแทง + % อัตราชนะ -->
-                        <div class="prediction-box">
-                            <div class="predict-target target-\${t.formula.predict}">
-                                ตาต่อไปแทง: <span>\${t.formula.predict === 'BANKER' ? '🔴 เจ้ามือ (BANKER)' : t.formula.predict === 'PLAYER' ? '🔵 ผู้เล่น (PLAYER)' : 'รอจังหวะ'}</span>
-                            </div>
-                            <div class="win-rate">อัตราชนะ \${t.formula.rate}%</div>
-                        </div>
-
-                        <div class="stats-bar">
-                            <span style="color:#ef4444">B: \${t.stats.b}</span>
-                            <span style="color:#60a5fa">P: \${t.stats.p}</span>
-                            <span style="color:#4ade80">T: \${t.stats.t}</span>
-                        </div>
-
-                        <div class="roadmap-container">
-                            <div class="bead-grid">\${beadHtml}</div>
-                            <div class="bigroad-grid">\${bigRoadHtml}</div>
-                        </div>
-                    </div>
-                \`;
-            });
-        } catch(e) {}
-    }
-
-    setInterval(updateDashboard, 1500);
-    updateDashboard();
-</script>
+    <!-- Bottom Navigation -->
+    <div class="bottom-nav">
+        <div class="nav-item active">
+            <div style="font-size: 1.2rem;">📊</div>
+            สแกนไพ่
+        </div>
+        <div class="nav-item">
+            <div style="font-size: 1.2rem;">🏆</div>
+            จัดอันดับ
+        </div>
+        <div class="nav-item">
+            <div style="font-size: 1.2rem;">⚙️</div>
+            สูตร/ตั้งค่า
+        </div>
+    </div>
 
 </body>
 </html>
-    `);
-});
-
-server.listen(PORT, () => console.log(`AI Predict Server running on port ${PORT}`));
